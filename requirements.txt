@@ -1,0 +1,14 @@
+numpy==1.26.4
+fastapi==0.111.0
+uvicorn==0.29.0
+pydantic==2.7.1
+python-dotenv==1.0.1
+google-generativeai==0.7.2
+llama-index==0.10.43
+llama-index-core==0.10.43
+llama-index-vector-stores-chroma==0.1.9
+llama-index-embeddings-huggingface==0.2.1
+chromadb==0.5.3
+sentence-transformers==2.7.0
+torch==2.3.0
+pypdf==4.2.0
