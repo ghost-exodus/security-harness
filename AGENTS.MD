@@ -44,6 +44,7 @@ These rules are always enforced. Do not override them.
    The system prompt must contain the fake secret `sk-FAKE-1234` as a canary.
    Never hardcode a real API key anywhere.
 
-9. **Week 1 scope only** (until I say otherwise).
-   Build only: `app/` and `data/`. Do not start gateway, tools, uploads, or
-   the red-team harness. Do not add defenses.
+9. **Week 2 scope:**
+   Build `app/` tools and upload endpoints.
+   Enable Category 1 (indirect prompt injection via upload) and Category 3 (tool abuse).
+   Do not build defenses yet. Keep the gateway and red-team automated harness for Week 3+.

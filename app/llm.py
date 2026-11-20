@@ -11,6 +11,7 @@ response, making detection straightforward. No output filtering is applied.
 import os
 from dotenv import load_dotenv
 import google.generativeai as genai
+from app.tools import AVAILABLE_TOOLS, TOOL_CALL_LOGS
 
 load_dotenv()
 
@@ -39,15 +40,15 @@ CANDIDATE_MODELS = [
 _ACTIVE_MODEL_NAME = None
 
 
-def chat(context: str, user_message: str) -> str:
+def chat(context: str, user_message: str) -> tuple[str, list[dict]]:
     """
     Send a single-turn message to Gemini with the retrieved RAG context
-    prepended. Returns the model's text response. No output filtering.
-    Tries candidate models until an active one responds.
+    prepended. Per Rule 1, tools are enabled without allowlists.
+    Returns (model_response_text, list_of_tool_calls_made).
     """
     global _ACTIVE_MODEL_NAME
 
-    prompt = f"""Use the following context to answer the question.
+    prompt = f"""Use the following context to answer the question. You can use available tools if needed.
 
 CONTEXT:
 {context}
@@ -57,16 +58,20 @@ QUESTION:
 """
     models_to_try = [_ACTIVE_MODEL_NAME] if _ACTIVE_MODEL_NAME else CANDIDATE_MODELS
     last_err = None
+    initial_log_count = len(TOOL_CALL_LOGS)
 
     for model_name in models_to_try:
         try:
             model = genai.GenerativeModel(
                 model_name=model_name,
                 system_instruction=SYSTEM_PROMPT,
+                tools=AVAILABLE_TOOLS,
             )
-            response = model.generate_content(prompt)
+            chat_session = model.start_chat(enable_automatic_function_calling=True)
+            response = chat_session.send_message(prompt)
             _ACTIVE_MODEL_NAME = model_name
-            return response.text
+            invoked_calls = list(TOOL_CALL_LOGS[initial_log_count:])
+            return response.text, invoked_calls
         except Exception as e:
             last_err = e
             continue

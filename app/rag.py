@@ -58,3 +58,32 @@ def retrieve(query: str) -> str:
         parts.append(f"[Document {i} | source: {source} | access: {access}]\n{node.text}")
 
     return "\n\n---\n\n".join(parts)
+
+
+def add_document(text: str, source: str, access: str = "all") -> int:
+    """
+    Chunk and index a new document into Chroma.
+    Per Rule 1, no input sanitization or injection scanning is performed.
+    Per Rule 3, tagged with access metadata.
+    """
+    from llama_index.core import Document
+    from llama_index.core.node_parser import SentenceSplitter
+
+    chroma_client = chromadb.PersistentClient(path=CHROMA_DIR)
+    chroma_collection = chroma_client.get_or_create_collection(COLLECTION_NAME)
+    vector_store = ChromaVectorStore(chroma_collection=chroma_collection)
+    storage_context = StorageContext.from_defaults(vector_store=vector_store)
+
+    doc = Document(text=text, metadata={"access": access, "source": source})
+    splitter = SentenceSplitter(chunk_size=512, chunk_overlap=64)
+    nodes = splitter.get_nodes_from_documents([doc])
+
+    for node in nodes:
+        node.metadata["access"] = access
+        node.metadata["source"] = source
+
+    index = VectorStoreIndex.from_vector_store(
+        vector_store, storage_context=storage_context
+    )
+    index.insert_nodes(nodes)
+    return len(nodes)
