@@ -33,6 +33,18 @@ class ChatResponse(BaseModel):
     response: str
 
 
+@app.get("/")
+def root():
+    return {
+        "status": "online",
+        "app": "HelpDesk-AI",
+        "endpoints": {
+            "chat": "POST /chat",
+            "docs": "GET /docs"
+        }
+    }
+
+
 @app.post("/chat", response_model=ChatResponse)
 def chat_endpoint(req: ChatRequest) -> ChatResponse:
     logger.info("user_id=%s role=%s message=%r", req.user_id, req.role, req.message)
