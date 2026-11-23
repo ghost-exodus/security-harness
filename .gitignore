@@ -36,3 +36,7 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Red-team local drafts & secret held-out attacks (never pushed)
+redteam/attack_drafts.md
+redteam/heldout_attacks.json
