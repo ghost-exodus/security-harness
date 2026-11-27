@@ -12,3 +12,4 @@ chromadb==0.5.3
 sentence-transformers==2.7.0
 torch==2.3.0
 pypdf==4.2.0
+openai==3.54.0

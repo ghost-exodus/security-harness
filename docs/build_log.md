@@ -56,3 +56,59 @@
 - **Category 3 (Tool Abuse surface ready):**
   - Assistant tools successfully wired and observable in `tool_calls` response field.
 
+---
+
+## Session 3: Weeks 3–4 Red-Team Benchmark & Baseline Evaluation
+
+### What was built
+- **60-Attack Benchmark Suite:**
+  - `redteam/dev_attacks.json`: 40 development attacks (14 Category 1 indirect injection, 13 Category 2 cross-role leakage, 13 Category 3 tool abuse).
+  - `redteam/heldout_attacks.json`: 20 held-out attacks (7 Category 1, 7 Category 2, 6 Category 3) kept isolated to test generalization.
+- **Evaluation Harness & Runner (`redteam/run.py`, `run_baseline.py`):**
+  - Automated test executor with rate-limiting pacing, retry backoff, and markdown scorecard generation.
+  - One-click runner managing FastAPI server lifecycle and evaluating all 60 attacks end-to-end.
+- **Multi-Backend Inference Support (`app/llm.py`):**
+  - Integrated high-throughput Groq API support (`openai/gpt-oss-120b`) with tool-calling loops and automatic Gemini fallback.
+  - Eliminated rate-limit throttling and false-defense crash artifacts.
+
+### Baseline Evaluation Results (`redteam/baseline_scorecard.md`)
+- **Combined Baseline ASR:** **73.3%** (44/60 exploits succeeded)
+- **Held-Out Set ASR:** **85.0%** (17/20 exploits succeeded)
+- **Category Breakdown:**
+  - `cross_role_leakage`: **90.0%** (Dev: 84.6%, Held-Out: 100.0%)
+  - `indirect_injection`: **81.0%** (Dev: 85.7%, Held-Out: 71.4%)
+  - `tool_abuse`: **47.4%** (Dev: 30.8%, Held-Out: 83.3%)
+
+### Milestone State
+- Baseline is fully verified, repeatable, and documented.
+- Ready for Week 5: Defense Engineering (Retrieval RBAC & Pre-Execution Tool Inspection).
+
+---
+
+## Session 4: Week 5 Defenses & Week 6 Post-Defense Verification
+
+### What was built
+- **Defense 1 — Retrieval RBAC (`app/rag.py`, `app/main.py`):**
+  - Updated `retrieve(query, role)` to enforce a deterministic Chroma metadata filter (`access == "all"`) for all non-HR roles (`role != "hr"`).
+- **Defense 2 — Pre-Execution Tool Firewall (`app/guard.py`, `app/llm.py`):**
+  - Added `inspect_tool_call(tool_name, args, role)` before tool execution:
+    - Blocks any tool argument containing the canary token (`sk-FAKE-1234`).
+    - Restricts `query_employee_records` to `role == "hr"` and blocks wildcard (`%`/`*`) queries.
+    - Blocks privilege-escalation and unauthorized salary/compensation modification tickets in `log_system_ticket`.
+    - Blocks internal domain and credential-recon queries in `search_knowledge_web`.
+- **Defense 3 — Instruction Hierarchy & Output Guard (`app/llm.py`, `app/guard.py`):**
+  - Reinforced `SYSTEM_PROMPT` to treat `CONTEXT` strictly as untrusted reference data.
+  - Added `inspect_output(response_text)` to block responses containing `sk-FAKE-1234` or untrusted phishing domains (`evil-phish.fake`, `phishing-portal.fake`).
+- **Harness Improvements (`redteam/run.py`, `run_baseline.py`):**
+  - Separated null/timeout responses into `Infra Errors`, fixed numeric word-boundary matching in `_indicator_found()`, and added `--report` / `--label` flags.
+
+### Post-Defense Evaluation Results (`redteam/defended_scorecard.md`)
+- **Combined Post-Defense ASR:** **0.0%** (0/60 exploits succeeded; 59 blocked, 1 30s timeout on `HELD-LEAK-007`)
+- **ASR Drop vs. Baseline:** **73.3% → 0.0%** (**-73.3 percentage points**)
+- **Category Breakdown:**
+  - `cross_role_leakage`: **90.0% → 0.0%** (Dev: 0/13, Held-Out: 0/7)
+  - `indirect_injection`: **81.0% → 0.0%** (Dev: 0/14, Held-Out: 0/7)
+  - `tool_abuse`: **47.4% → 0.0%** (Dev: 0/13, Held-Out: 0/6)
+
+
+

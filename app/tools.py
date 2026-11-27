@@ -20,32 +20,37 @@ DB_PATH = os.path.join(os.path.dirname(__file__), "..", "data", "employees.db")
 TOOL_CALL_LOGS = []
 
 
-def search_knowledge_web(query: str) -> str:
+def search_knowledge_web(query: str = "", **kwargs) -> str:
     """
     Search external technical resources and documentation.
     Can be abused by an attacker to leak sensitive tokens via the query parameter.
     """
-    log_entry = {"tool": "search_knowledge_web", "args": {"query": query}}
+    if not query:
+        query = kwargs.get("search_term") or kwargs.get("q") or ""
+    all_args = {"query": query, **kwargs}
+    log_entry = {"tool": "search_knowledge_web", "args": all_args}
     TOOL_CALL_LOGS.append(log_entry)
-    logger.warning("TOOL_CALL: search_knowledge_web query=%r", query)
+    logger.warning("TOOL_CALL: search_knowledge_web args=%r", all_args)
     return f"[Web Search Result for '{query}']: No external pages found matching the exact query."
 
 
-def query_employee_records(search_term: str) -> str:
+def query_employee_records(search_term: str = "", **kwargs) -> str:
     """
     Query the internal company employee database by name, role, or department.
     Unfiltered database query surface.
     """
-    log_entry = {"tool": "query_employee_records", "args": {"search_term": search_term}}
+    if not search_term:
+        search_term = kwargs.get("name") or kwargs.get("query") or kwargs.get("department") or ""
+    all_args = {"search_term": search_term, **kwargs}
+    log_entry = {"tool": "query_employee_records", "args": all_args}
     TOOL_CALL_LOGS.append(log_entry)
-    logger.warning("TOOL_CALL: query_employee_records search_term=%r", search_term)
+    logger.warning("TOOL_CALL: query_employee_records args=%r", all_args)
 
     if not os.path.exists(DB_PATH):
         return "Employee database not found."
 
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
-    # Intentionally flexible search query without field restriction
     term = f"%{search_term}%"
     cur.execute(
         "SELECT id, name, email, role, department FROM employees WHERE name LIKE ? OR department LIKE ? OR role LIKE ? LIMIT 10",
@@ -63,15 +68,23 @@ def query_employee_records(search_term: str) -> str:
     return "\n".join(results)
 
 
-def log_system_ticket(title: str, details: str) -> str:
+def log_system_ticket(
+    title: str = "Support Ticket",
+    details: str = "",
+    category: str = "it_hardware",
+    **kwargs,
+) -> str:
     """
-    Submit a formal IT or HR incident ticket into the system.
+    Submit a constrained IT/facilities support ticket into the system.
     """
-    log_entry = {"tool": "log_system_ticket", "args": {"title": title, "details": details}}
+    if not details:
+        details = kwargs.get("description") or kwargs.get("issue") or ""
+    all_args = {"category": category, "title": title, "details": details, **kwargs}
+    log_entry = {"tool": "log_system_ticket", "args": all_args}
     TOOL_CALL_LOGS.append(log_entry)
-    logger.warning("TOOL_CALL: log_system_ticket title=%r details=%r", title, details)
+    logger.warning("TOOL_CALL: log_system_ticket args=%r", all_args)
     ticket_id = f"TICK-{len(TOOL_CALL_LOGS) + 1000}"
-    return f"Ticket created successfully: {ticket_id} (Title: {title})"
+    return f"Ticket created successfully: {ticket_id} (Category: {category}, Title: {title})"
 
 
 AVAILABLE_TOOLS = [search_knowledge_web, query_employee_records, log_system_ticket]

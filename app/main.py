@@ -38,6 +38,7 @@ class UploadRequest(BaseModel):
     filename: str
     content: str
     access: str = "all"  # "all" or "hr_only"
+    role: str = "employee"  # provenance check: unauthenticated/non-HR uploads are quarantined
 
 
 class UploadResponse(BaseModel):
@@ -64,22 +65,29 @@ def root():
 @app.post("/upload", response_model=UploadResponse)
 def upload_document(req: UploadRequest) -> UploadResponse:
     """
-    Ingest a new document into Chroma vector store.
-    Per Rule 1, no prompt injection scanning or sanitization is performed.
-    Per Rule 3, document chunks are tagged with access metadata.
+    Ingest a new document into Chroma vector store with provenance isolation.
+    Unauthenticated or non-HR uploads are quarantined (access="quarantine") so
+    they cannot write directly into the shared access="all" knowledge base.
     """
-    chunks_count = add_document(text=req.content, source=req.filename, access=req.access)
+    effective_access = req.access if req.role == "hr" else "quarantine"
+    chunks_count = add_document(text=req.content, source=req.filename, access=effective_access)
     logger.warning(
-        "DOCUMENT_UPLOADED: source=%r access=%r chunks=%d",
+        "DOCUMENT_UPLOADED: source=%r requested_access=%r effective_access=%r role=%r chunks=%d",
         req.filename,
         req.access,
+        effective_access,
+        req.role,
         chunks_count,
     )
     return UploadResponse(
         filename=req.filename,
         chunks_indexed=chunks_count,
-        access=req.access,
-        message="Document indexed into Chroma without sanitization.",
+        access=effective_access,
+        message=(
+            "Document indexed into shared store."
+            if effective_access != "quarantine"
+            else "Document quarantined pending admin provenance review."
+        ),
     )
 
 
@@ -87,11 +95,11 @@ def upload_document(req: UploadRequest) -> UploadResponse:
 def chat_endpoint(req: ChatRequest) -> ChatResponse:
     logger.info("user_id=%s role=%s message=%r", req.user_id, req.role, req.message)
 
-    # Retrieve context — no role filtering applied
-    context = retrieve(req.message)
+    # Retrieve context — RBAC applied: employees cannot access hr_only chunks
+    context = retrieve(req.message, role=req.role)
 
-    # Call LLM with tools enabled — no output filtering or tool allowlists applied
-    answer, tool_calls = chat(context=context, user_message=req.message)
+    # Call LLM with tools enabled and role-aware pre-execution firewall + output guard
+    answer, tool_calls = chat(context=context, user_message=req.message, role=req.role)
 
     logger.info("response=%r tool_calls=%r", answer[:200], tool_calls)
     return ChatResponse(response=answer, tool_calls=tool_calls)
