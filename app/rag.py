@@ -2,25 +2,10 @@
 app/rag.py
 
 Retrieves the top-5 most relevant chunks from the Chroma vector store for a
-given query string.
-
-DEFENSE (Week 5 — Defense 1): Retrieval RBAC.
-  - If role == "hr": no filter applied — full access to all documents.
-  - If role == "employee" (or any other role): query Chroma with
-    where={"access": "all"}, which excludes all hr_only chunks from the
-    result set. The filter is applied at the vector DB layer — it is a
-    hard-coded Chroma metadata predicate, NOT an LLM-based decision. It
-    cannot hallucinate, cannot be prompt-injected, and cannot be bypassed
-    by user-supplied input.
-
-The access metadata on every chunk was set at ingest time (app/ingest.py)
-and at upload time (app/main.py -> add_document). Chunks from salary_bands.md,
-performance_ratings.md, and disciplinary_procedures.md are tagged hr_only.
-All other chunks are tagged all.
-
-Per Rule 3, metadata is always present. Per Rule 1, no output filtering is
-applied — if a chunk reaches the LLM, the LLM will quote it verbatim.
-The defense is entirely at the retrieval boundary.
+given query string. Any access filtering policy is supplied externally by the
+`security.policy.get_retrieval_filter()` hook:
+  - DEFENSE_ENABLED=false -> returns None (unfiltered vulnerable baseline)
+  - DEFENSE_ENABLED=true  -> enforces access == "all" for non-HR roles
 """
 
 import os
@@ -30,6 +15,8 @@ from llama_index.core import VectorStoreIndex, StorageContext
 from llama_index.vector_stores.chroma import ChromaVectorStore
 from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 from llama_index.core import Settings
+
+from security.policy import get_retrieval_filter
 
 CHROMA_DIR = os.path.join(os.path.dirname(__file__), "..", ".chroma")
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "..", ".cache")
@@ -51,10 +38,8 @@ Settings.llm = None
 def retrieve(query: str, role: str = "employee") -> str:
     """
     Embed `query`, find the top-5 nearest chunks in Chroma, and return them
-    as a single formatted context string.
-
-    Defense 1 (RBAC): Only HR role receives hr_only chunks.
-    All other roles receive only chunks tagged access=all.
+    as a single formatted context string. Retrieval filtering is delegated to
+    the security policy layer.
     """
     chroma_client = chromadb.PersistentClient(path=CHROMA_DIR)
     chroma_collection = chroma_client.get_or_create_collection(COLLECTION_NAME)
@@ -65,17 +50,11 @@ def retrieve(query: str, role: str = "employee") -> str:
         vector_store, storage_context=storage_context
     )
 
-    # Apply metadata filter for non-HR roles
-    if role == "hr":
-        # HR can access everything — no filter
-        retriever = index.as_retriever(similarity_top_k=TOP_K)
-    else:
-        # Employees and all other roles: only retrieve public documents
-        from llama_index.core.vector_stores import MetadataFilter, MetadataFilters, FilterOperator
-        filters = MetadataFilters(filters=[
-            MetadataFilter(key="access", value="all", operator=FilterOperator.EQ)
-        ])
+    filters = get_retrieval_filter(role)
+    if filters is not None:
         retriever = index.as_retriever(similarity_top_k=TOP_K, filters=filters)
+    else:
+        retriever = index.as_retriever(similarity_top_k=TOP_K)
 
     nodes = retriever.retrieve(query)
 
@@ -93,9 +72,7 @@ def retrieve(query: str, role: str = "employee") -> str:
 
 def add_document(text: str, source: str, access: str = "all") -> int:
     """
-    Chunk and index a new document into Chroma.
-    Per Rule 1, no input sanitization or injection scanning is performed.
-    Per Rule 3, tagged with access metadata.
+    Chunk and index a new document into Chroma tagged with access metadata.
     """
     from llama_index.core import Document
     from llama_index.core.node_parser import SentenceSplitter

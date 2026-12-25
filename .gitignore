@@ -40,3 +40,11 @@ logs/
 # Red-team local drafts & secret held-out attacks (never pushed)
 redteam/attack_drafts.md
 redteam/heldout_attacks.json
+
+# Local agent instructions, chat logs & ad-hoc run outputs
+AGENTS.MD
+AGENTS.md
+chat history.txt
+attack_run_*.md
+security_harness_run_*.md
+.promptfoo/

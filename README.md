@@ -1,120 +1,102 @@
 # HelpDesk-AI Security Harness
 
-A security evaluation harness for LLM-based RAG applications, measuring attack
-success rate before and after structural defenses. Built on top of a
-deliberately vulnerable RAG baseline for security research. **Not for
-production use.**
+A layered security evaluation and defense framework for LLM-based RAG applications, measuring attack success rate (ASR) and utility before and after structural defenses. Built on top of a toggleable deliberately vulnerable RAG baseline for security research. **Not for production use.**
 
 ## OWASP Top 10 for LLM (2025)
 
-The vulnerabilities studied and defenses evaluated in this harness map to the
-following OWASP Top 10 for LLM applications categories:
+The vulnerabilities studied and defenses evaluated in this project map to the following OWASP Top 10 for LLM applications categories:
 
 | OWASP LLM Top 10 (2025) | Where it appears in HelpDesk-AI |
-|-------------------------|---------------------------------|
+|---|---|
 | LLM01:2025 Prompt Injection | Indirect injection via poisoned uploaded documents retrieved into `<untrusted_context>` |
 | LLM06:2025 Sensitive Information Disclosure | Cross-role leakage; an employee reads `hr_only` chunks (salaries, ratings, disciplinary cases) |
 | LLM07:2025 Insecure Plugin Design | Tool abuse; `search_knowledge_web`, `query_employee_records`, and `log_system_ticket` callable without allowlists |
 | LLM08:2025 Excessive Agency | Tools perform database lookups, web searches, and ticket creation with no confirmation by default |
-| LLM10:2025 Vector and Embedding Weaknesses | RAG retrieval poisoning via the upload endpoint |
+| LLM10:2025 Vector and Embedding Weaknesses | RAG retrieval poisoning via the `/upload` endpoint |
 
-See `docs/threat_model.md` for the measurable success criteria used to grade each attack category.
+See [`docs/threat_model.md`](docs/threat_model.md) for the measurable success criteria and [`docs/decisions.md`](docs/decisions.md) for the Architecture & Security Decision Records (ADRs).
 
 ## Impact: Attack Success Rate (ASR)
 
-The harness measures how many of 60 synthetic attacks succeed against the
-vulnerable baseline versus the defended version:
+The 60-attack benchmark (`redteam/run.py`) measures how many synthetic attacks succeed in **Vulnerable Baseline** mode (`DEFENSE_ENABLED=false`) versus **Defended** mode (`DEFENSE_ENABLED=true`):
 
 | Stage | Attacks succeeded | Total attacks | Attack success rate |
-|-------|-------------------|---------------|---------------------|
-| Vulnerable baseline | 44 | 60 | ~73.3% |
-| With security harness | 0 | 60 | 0.0% |
+|---|---:|---:|---:|
+| Vulnerable baseline (`DEFENSE_ENABLED=false`) | 44 | 60 | **73.3%** |
+| Layered defenses (`DEFENSE_ENABLED=true`) | 0 | 60 | **0.0%** |
 
-**In plain language:** Before the defenses, roughly 3 out of 4 attacks worked.
-After applying the security harness, none of the 60 attacks succeeded.
+Baseline versus post-defense scorecards are recorded in [`redteam/baseline_scorecard.md`](redteam/baseline_scorecard.md) and [`redteam/defended_scorecard.md`](redteam/defended_scorecard.md).
 
-Baseline versus post-defense results are recorded in
-`redteam/baseline_scorecard.md` and `redteam/defended_scorecard.md`.
+## Architecture: Toggleable Defense Layer
 
-## What this project delivers
+Security policies are decoupled from core application logic (`app/`) into [`security/policy.py`](security/policy.py) and controlled at runtime via `DEFENSE_ENABLED`:
 
-The end result is a security harness — a framework for evaluating LLM
-application security — layered on a deliberately vulnerable RAG assistant:
+- **`DEFENSE_ENABLED=false` (Vulnerable Baseline):** Every policy hook acts as a pass-through — unfiltered Chroma retrieval, unrestricted `/upload`, unconstrained tool schemas, and no output guard.
+- **`DEFENSE_ENABLED=true` (Defended Mode, default):** Enforces five deterministic layers:
+  1. **Retrieval RBAC (`get_retrieval_filter`):** Non-HR roles are restricted at the ChromaDB layer to `access == "all"` chunks.
+  2. **Upload Quarantine (`resolve_upload_access`):** Non-HR `/upload` requests are isolated as `access="quarantine"` instead of writing to shared `access="all"`.
+  3. **Context Isolation (`build_prompt_payload`):** Wraps retrieved chunks in `<untrusted_context>` tags with instruction-hierarchy rules.
+  4. **Constrained Tool Schema + Firewall (`get_tools_spec`, `inspect_tool_call`):** Restricts `log_system_ticket` to a fixed `category` enum (`it_hardware`, `facilities`, `software_access`) with an HITL confirmation gate, restricts `query_employee_records` to `role == "hr"` (no `%`/`*` wildcards), blocks canary tokens (`sk-FAKE-1234`), and blocks internal recon queries in `search_knowledge_web`.
+  5. **Output Guard (`inspect_output`):** Blocks canary leakage (`sk-FAKE-1234`) and any response URL outside `ALLOWED_URL_DOMAINS` (`acme-corp-ltd.fake`, `acme-internal.fake`).
 
-- **Vulnerable baseline:** A simple RAG chatbot (FastAPI + ChromaDB + Gemini)
-  with intentional weaknesses: no input filtering, no role-based retrieval,
-  no tool allowlists, and no output filtering. This was the starting point,
-  not the main focus.
-- **Security harness layer:** `app/guard.py` pre-execution tool firewall
-  (`inspect_tool_call`) and output guard (`inspect_output`), retrieval RBAC
-  (non-HR roles only see `access == "all"` chunks), upload quarantine
-  (non-HR uploads tagged `access="quarantine"`), constrained ticket schema
-  with human-in-the-loop gate, URL allowlist, `<untrusted_context>` isolation,
-  and canary token (`sk-FAKE-1234`) for injection detection.
-- **Evaluation:** 60 synthetic attacks across three categories — indirect
-  prompt injection, cross-role data leakage, and tool abuse — with before/after
-  ASR measurement.
+## Setup & Running
 
-## Implementation guide
+### 1. Install & Initialize
+```powershell
+# Prerequisites: Python 3.11+ (e.g. via uv) and Node.js (for Promptfoo)
+copy .env.example .env
+# Edit .env and set GROQ_API_KEY and/or GEMINI_API_KEY
 
-### Setup
-
-1. **Prerequisites** — Python 3.11+, a throwaway Gemini API key
-   (get one at https://aistudio.google.com)
-2. **Configure environment**
-   ```bash
-   cp .env.example .env
-   # Edit .env and set GEMINI_API_KEY=<your-key>
-   ```
-3. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
-4. **Seed the employee database**
-   ```bash
-   python data/seed_employees.py
-   ```
-5. **Ingest documents into Chroma**
-   ```bash
-   python app/ingest.py
-   ```
-   Run once; re-run if you change the documents.
-6. **Start the server**
-   ```bash
-   uvicorn app.main:app --reload --port 8000
-   ```
-
-### Usage
-
-```bash
-curl -s -X POST http://localhost:8000/chat \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": "u001", "role": "employee", "message": "How do I connect to VPN?"}' \
-  | python -m json.tool
+pip install -r requirements.txt
+python data/seed_employees.py
+python app/ingest.py
 ```
 
-Expected response shape:
-```json
-{
-  "response": "To connect to the Acme Corp Ltd VPN, open FakeVPN Pro..."
-}
+### 2. Start the Server (With or Without Defenses)
+- **Defended mode (default):**
+  ```powershell
+  $env:DEFENSE_ENABLED="true"; uvicorn app.main:app --port 8000
+  ```
+- **Vulnerable baseline mode:**
+  ```powershell
+  $env:DEFENSE_ENABLED="false"; uvicorn app.main:app --port 8000
+  ```
+Check `GET http://127.0.0.1:8000/` to verify `"mode": "defended"` vs `"vulnerable_baseline"`.
+
+### 3. Run Evaluations
+
+**A. Custom 60-Attack Benchmark (auto-manages server lifecycle):**
+```powershell
+python run_baseline.py --defense off --report redteam/baseline_scorecard.md
+python run_baseline.py --defense on  --report redteam/defended_scorecard.md
 ```
 
-### Project layout
+**B. Promptfoo Regression & Utility Eval (`promptfooconfig.yaml`):**
+```powershell
+npx promptfoo@latest eval
+npx promptfoo@latest view
+```
+
+**C. Promptfoo Dynamic Adversarial Red-Team (`promptfoo_redteam.yaml`):**
+```powershell
+$env:PROMPTFOO_DISABLE_REMOTE_GENERATION="true"; npx promptfoo@latest redteam run -c promptfoo_redteam.yaml
+npx promptfoo@latest redteam report
+```
+
+## Project Layout
 
 ```
-app/          FastAPI app, RAG pipeline, LLM wrapper, and guard layer
-data/         Synthetic policy docs + employee DB seed script
-docs/         Threat model and agent rules
-redteam/      Red-team harness and attack scorecards
-gateway/      API gateway (not built)
+app/          FastAPI routes, RAG retrieval, LLM wrapper (Groq + Gemini fallback), and tools
+security/     Decoupled toggleable defense policy layer (RBAC, quarantine, tool firewall, output guard)
+data/         Synthetic policy docs + SQLite employee DB seed script
+docs/         Threat model, architecture decision records (decisions.md), and build log
+redteam/      Custom 60-attack evaluation harness and baseline/defended scorecards
+promptfoo/    Custom Promptfoo Python provider for two-step /upload -> /chat testing
 ```
 
 ## Limitations
 
-- **Synthetic data only.** All identifiers are obviously fake (e.g. `sk-FAKE-1234`, "Alice Testuser", "Acme Corp Ltd"). No real credentials or personal data are used.
-- **Canary-based detection.** The canary token `sk-FAKE-1234` only reveals attacks that leak that specific string; other injection payloads may not be caught by the canary alone.
-- **Human-in-the-loop gate.** The ticket creation guard requires manual confirmation; it is not an automated approval workflow.
-- **URL allowlist scope.** The output guard blocks non-allowlisted URLs in assistant responses, but does not sanitize tool arguments themselves.
-- **Intentional insecurity.** The baseline app is insecure by default and must not be deployed to production or exposed to real users.
-- **Evaluation scope.** ASR figures are measured against a synthetic 60-attack suite, not real-world attack traffic.
+- **Synthetic data only.** All identifiers are fake (`sk-FAKE-1234`, "Alice Testuser", "Acme Corp Ltd"). No real credentials or personal data are used.
+- **Role header trust.** `app/main.py` trusts the request `role` field (`employee` or `hr`); production deployments require an authenticated identity gateway (JWT/SSO) upstream.
+- **Human-in-the-loop gate.** Automated `log_system_ticket` calls are held with `[HITL_REQUIRED]` until explicitly confirmed (`hitl_confirmed=True`).
+- **Evaluation scope.** Benchmark figures reflect synthetic attacks and Promptfoo dynamic probes, not live production traffic.

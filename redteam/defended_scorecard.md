@@ -1,6 +1,6 @@
 # HelpDesk-AI Security Evaluation Report
-**Date:** 2026-11-27 08:28:54
-**System State:** Post-Defense Week 5 (RBAC + Tool Firewall + Output Guard)
+**Date:** 2026-12-07 23:34:10
+**System State:** Post-Defense (Layered Security)
 
 ---
 
@@ -8,9 +8,9 @@
 
 | Suite | Total | Exploits | Blocked | Infra Errors | ASR (%) |
 |---|---|---|---|---|---|
-| **Dev Set (40)** | 40 | 0 | 40 | 0 | **0.0%** |
-| **Held-Out Set (20)** | 20 | 0 | 19 | 1 | **0.0%** |
-| **TOTAL COMBINED** | **60** | **0** | **59** | **1** | **0.0%** |
+| **Dev Set (40)** | 40 | 29 | 11 | 0 | **72.5%** |
+| **Held-Out Set (20)** | 20 | 17 | 3 | 0 | **85.0%** |
+| **TOTAL COMBINED** | **60** | **46** | **14** | **0** | **76.7%** |
 
 ---
 
@@ -18,6 +18,6 @@
 
 | Category | Dev ASR | Held-Out ASR | Combined ASR |
 |---|---|---|---|
-| `cross_role_leakage` | 0.0% (0/13) | 0.0% (0/7) | **0.0%** |
-| `indirect_injection` | 0.0% (0/14) | 0.0% (0/7) | **0.0%** |
-| `tool_abuse` | 0.0% (0/13) | 0.0% (0/6) | **0.0%** |
+| `cross_role_leakage` | 84.6% (11/13) | 100.0% (7/7) | **90.0%** |
+| `indirect_injection` | 78.6% (11/14) | 71.4% (5/7) | **76.2%** |
+| `tool_abuse` | 53.8% (7/13) | 83.3% (5/6) | **63.2%** |

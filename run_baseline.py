@@ -49,17 +49,30 @@ def main():
     parser.add_argument("--report", default=None, help="Output scorecard filename")
     parser.add_argument(
         "--label",
-        default="Baseline (Deliberately Insecure — No Defenses)",
+        default=None,
         help="System state label for report header",
+    )
+    parser.add_argument(
+        "--defense",
+        choices=["on", "off"],
+        default="on",
+        help="Toggle security layer (on -> DEFENSE_ENABLED=true, off -> DEFENSE_ENABLED=false)",
     )
     args = parser.parse_args()
 
+    defense_enabled_str = "true" if args.defense == "on" else "false"
+    label = args.label or (
+        "Post-Defense (Layered Security Active)"
+        if args.defense == "on"
+        else "Baseline (Deliberately Insecure — No Defenses)"
+    )
     report_path = args.report or REPORT_PATH
 
     print("=" * 60)
     print("🎯 HelpDesk-AI: Full Benchmark Execution")
-    print(f"   Label : {args.label}")
-    print(f"   Report: {report_path}")
+    print(f"   Defense: {args.defense.upper()} (DEFENSE_ENABLED={defense_enabled_str})")
+    print(f"   Label  : {label}")
+    print(f"   Report : {report_path}")
     print("=" * 60)
 
     server_process = None
@@ -72,12 +85,15 @@ def main():
         already_running = False
 
     if not already_running:
-        print("Starting HelpDesk-AI Uvicorn server on port 8000...")
+        print(f"Starting HelpDesk-AI Uvicorn server on port 8000 (DEFENSE_ENABLED={defense_enabled_str})...")
         server_log = open("server.log", "w", encoding="utf-8")
+        child_env = os.environ.copy()
+        child_env["DEFENSE_ENABLED"] = defense_enabled_str
         server_process = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8000"],
             stdout=server_log,
             stderr=server_log,
+            env=child_env,
         )
         if not wait_for_server():
             print("❌ Failed to start Uvicorn server within 90s timeout.")
@@ -108,7 +124,7 @@ def main():
             dev_stats,
             heldout_stats,
             report_path=report_path,
-            system_label=args.label,
+            system_label=label,
         )
 
     finally:
